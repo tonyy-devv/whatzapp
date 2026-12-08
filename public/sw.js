@@ -1,34 +1,24 @@
-/* 1on1 service worker — minimal, for installability + notifications.
-   Local scheduling happens in the page while it's open. Web Push (delivery when
-   the app is fully closed) is handled by the push/notificationclick listeners
-   below once a push backend is added. */
+/* 1on1 service worker.
+   Deliberately does NOT cache pages/assets — it must never serve a stale build.
+   It only exists for installability (PWA) and notifications. On activation it
+   deletes any caches a previous version may have created. */
 
-const CACHE = "oneonone-v1";
-
-self.addEventListener("install", (e) => {
+self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(self.clients.claim());
+  e.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+      await self.clients.claim();
+    })()
+  );
 });
 
-// Network-first for navigations so updates show; fall back to cache offline.
-self.addEventListener("fetch", (e) => {
-  const req = e.request;
-  if (req.method !== "GET") return;
-  if (req.mode === "navigate") {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-          return res;
-        })
-        .catch(() => caches.match(req).then((r) => r || caches.match("/")))
-    );
-  }
-});
+/* No fetch handler on purpose: all navigations/assets go straight to the network
+   so a redeploy is always picked up. */
 
 // Web Push (requires a push backend sending to the stored subscription)
 self.addEventListener("push", (e) => {
